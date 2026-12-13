@@ -96,6 +96,30 @@ object SecurityAudit {
         val vpn = cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
         out += Check("VPN", if (vpn) "Đang bật" else "Không dùng (nên bật khi dùng Wi-Fi lạ)", if (vpn) Level.OK else Level.INFO)
 
+        // 12. Chống lừa đảo: app lạ có quyền trợ năng
+        val pm = ctx.packageManager
+        val stores = setOf("com.android.vending", "com.heytap.market", "com.oppo.market",
+            "com.sec.android.app.samsungapps", "com.xiaomi.mipicks", "com.huawei.appmarket")
+        val strange = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+            ?.split(':')?.filter { it.isNotBlank() }?.map { it.substringBefore('/') }?.distinct().orEmpty()
+            .filter {
+                try {
+                    val system = (pm.getApplicationInfo(it, 0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                    !system && pm.getInstallerPackageName(it) !in stores
+                } catch (e: Exception) { false }
+            }
+        if (strange.isNotEmpty()) out += Check("Nghi ngờ mã độc lừa đảo",
+            "${strange.joinToString { label(ctx, it) }} cài ngoài cửa hàng mà điều khiển được màn hình. Nếu có người lạ bảo bạn cài, hãy tắt mạng và gỡ ngay.",
+            Level.BAD, 25)
+
+        // 13. App điều khiển từ xa
+        val remote = listOf("com.anydesk.anydeskandroid", "com.teamviewer.quicksupport.market",
+            "com.teamviewer.teamviewer.market.mobile", "com.carriez.flutter_hbb", "com.sand.airdroid")
+            .filter { try { pm.getPackageInfo(it, 0); true } catch (e: Exception) { false } }
+        if (remote.isNotEmpty()) out += Check("Điều khiển từ xa",
+            "Đang cài ${remote.joinToString { label(ctx, it) }}. Kẻ lừa đảo hay dùng để xem màn hình, không đọc mã cho người lạ.",
+            Level.WARN, 8)
+
         return out
     }
 

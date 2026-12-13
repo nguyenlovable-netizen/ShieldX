@@ -14,7 +14,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
+import android.view.WindowManager
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 
@@ -23,6 +23,9 @@ class MainActivity : Activity() {
     private val navItems = mutableListOf<TextView>()
     private val names = listOf("Tổng quan", "Mạng", "Ứng dụng", "Cập nhật")
     private var current = -1
+    private var animate = true
+    private var paused = false
+    private lateinit var pill: View
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -49,22 +52,47 @@ class MainActivity : Activity() {
             navItems.add(v)
             nav.addView(v, LinearLayout.LayoutParams(0, WRAP, 1f))
         }
-        root.addView(nav, LinearLayout.LayoutParams(MATCH, WRAP))
+        val bar = FrameLayout(this).apply { setBackgroundColor(C.NAV) }
+        pill = View(this).apply { background = roundBg(C.TRACK, 20) }
+        bar.addView(pill, FrameLayout.LayoutParams(0, dp(38), Gravity.CENTER_VERTICAL))
+        bar.addView(nav, FrameLayout.LayoutParams(MATCH, WRAP))
+        bar.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ ->
+            val w = (r - l) / names.size
+            if (pill.layoutParams.width != w - dp(12)) pill.post {
+                pill.layoutParams.width = w - dp(12)
+                pill.requestLayout()
+                pill.translationX = (w * current + dp(6)).toFloat()
+            }
+        }
+        root.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
         setContentView(root)
 
+        applySecure()
         requestPerms()
         select(0)
         autoCheckUpdate()
     }
 
+    override fun onPause() {
+        super.onPause()
+        paused = true
+    }
+
     override fun onResume() {
         super.onResume()
-        if (current in 0..2) select(current)
+        if (paused && current in 0..2) select(current, false)
+        paused = false
+    }
+
+    /** Khi ẩn thông tin: chặn chụp/quay/chia sẻ màn hình. */
+    private fun applySecure() {
+        if (Prefs.hide(this)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
         super.onRequestPermissionsResult(code, perms, res)
-        if (current in 0..2) select(current)
+        if (current in 0..2) select(current, false)
     }
 
     private fun requestPerms() {
@@ -74,8 +102,11 @@ class MainActivity : Activity() {
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1)
     }
 
-    private fun select(i: Int) {
+    private fun select(i: Int, anim: Boolean = true) {
+        animate = anim
         current = i
+        if (pill.width > 0) pill.animate().translationX((content.width / names.size * i + dp(6)).toFloat())
+            .setDuration(420).setInterpolator(SPRING).start()
         navItems.forEachIndexed { idx, v -> v.setTextColor(if (idx == i) C.OK else C.SUB) }
         content.removeAllViews()
         content.addView(
@@ -94,6 +125,7 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(20), dp(16), dp(24))
         }
         col.block()
+        if (animate) col.stagger()
         return ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             addView(col)
@@ -112,6 +144,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_HORIZONTAL
                 val sv = ScoreView(context).apply {
                     this.pts = pts
+                    animated = animate
                     arcColor = when { pts >= 80 -> C.OK; pts >= 55 -> C.WARN; else -> C.BAD }
                 }
                 addView(sv, LinearLayout.LayoutParams(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL })
@@ -127,11 +160,18 @@ class MainActivity : Activity() {
                 col.addView(tv("Giám sát thời gian thực", 15f, C.TEXT, true))
                 col.addView(tv("Cảnh báo khi micro/camera bị dùng và khi vào Wi-Fi nguy hiểm", 12f, C.SUB))
                 row.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
-                val sw = Switch(context).apply {
-                    isChecked = Prefs.watch(context)
-                    setOnCheckedChangeListener { _, on -> toggleWatch(on) }
-                }
+                val sw = IosSwitch(context, Prefs.watch(context)) { toggleWatch(it) }
                 row.addView(sw)
+                addView(row)
+            }
+
+            card {
+                val row = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+                val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                col.addView(tv("Ẩn thông tin máy", 15f, C.TEXT, true))
+                col.addView(tv("Che IP, tên Wi-Fi; chặn chụp và chia sẻ màn hình ShieldX. Nhật ký luôn được mã hóa AES-256.", 12f, C.SUB))
+                row.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
+                row.addView(IosSwitch(context, Prefs.hide(context)) { Prefs.setHide(context, it); applySecure() })
                 addView(row)
             }
 
@@ -159,13 +199,15 @@ class MainActivity : Activity() {
     // ───────────── Mạng ─────────────
     private fun network(): View {
         val info = NetworkAudit.snapshot(this)
+        val hide = Prefs.hide(this)
+        val secret = setOf("Wi-Fi", "Địa chỉ IP", "DNS", "HTTP proxy")
         return page {
             addView(tv("Mạng", 26f, C.TEXT, true), lp(bottom = 12))
             card {
-                addView(tv(info.summary, 17f, info.level.color(), true))
+                addView(tv(if (hide) info.summary.replace(Regex("\".*\""), "••••••") else info.summary, 17f, info.level.color(), true))
                 if (info.detail.isNotEmpty()) addView(tv(info.detail, 13f, C.SUB), lp(top = 4))
             }
-            card { info.rows.forEach { addView(checkRow(it)) } }
+            card { info.rows.forEach { addView(checkRow(if (hide && it.title in secret) it.copy(detail = "•••••• (đã ẩn)") else it)) } }
             val out = tv("", 13f, C.SUB)
             card {
                 addView(tv("IP công khai", 15f, C.TEXT, true))
@@ -178,7 +220,7 @@ class MainActivity : Activity() {
                             c.connectTimeout = 8000; c.readTimeout = 8000
                             c.getInputStream().bufferedReader().use { it.readText() }
                         } catch (e: Exception) { "lỗi: ${e.message}" }
-                        runOnUiThread { out.text = "IP công khai: $r" }
+                        runOnUiThread { out.text = if (Prefs.hide(this)) "IP công khai: •••••• (tắt Ẩn thông tin để xem)" else "IP công khai: $r" }
                     }.start()
                 })
             }

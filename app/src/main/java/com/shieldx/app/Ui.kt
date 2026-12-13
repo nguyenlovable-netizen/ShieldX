@@ -75,7 +75,9 @@ fun Context.button(label: String, onClick: () -> Unit): Button = Button(this).ap
     setTextColor(C.BG)
     typeface = Typeface.DEFAULT_BOLD
     background = roundBg(C.OK, 14)
+    stateListAnimator = null
     setOnClickListener { onClick() }
+    pressable()
 }
 
 fun Context.checkRow(ch: Check): View {
@@ -95,6 +97,26 @@ class ScoreView(c: Context) : View(c) {
     var pts = 0
     var arcColor = C.OK
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    var animated = true
+    private var t = 1f
+    private var anim: android.animation.ValueAnimator? = null
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!animated) return
+        t = 0f
+        anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1100
+            interpolator = SMOOTH
+            addUpdateListener { t = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        anim?.cancel()
+        super.onDetachedFromWindow()
+    }
 
     override fun onMeasure(w: Int, h: Int) {
         val s = context.dp(170)
@@ -111,13 +133,13 @@ class ScoreView(c: Context) : View(c) {
         p.color = C.TRACK
         cv.drawArc(r, 135f, 270f, false, p)
         p.color = arcColor
-        cv.drawArc(r, 135f, 270f * pts / 100f, false, p)
+        cv.drawArc(r, 135f, 270f * pts * t / 100f, false, p)
         p.style = Paint.Style.FILL
         p.textAlign = Paint.Align.CENTER
         p.color = C.TEXT
         p.typeface = Typeface.DEFAULT_BOLD
         p.textSize = s * 0.28f
-        cv.drawText("$pts", s / 2, s / 2 + s * 0.08f, p)
+        cv.drawText("${(pts * t).toInt()}", s / 2, s / 2 + s * 0.08f, p)
         p.typeface = Typeface.DEFAULT
         p.color = C.SUB
         p.textSize = s * 0.08f
