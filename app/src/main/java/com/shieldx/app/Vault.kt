@@ -14,7 +14,7 @@ object Vault {
     private const val ALIAS = "shieldx_data"
 
     @Synchronized
-    private fun key(): SecretKey {
+    fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
         val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")

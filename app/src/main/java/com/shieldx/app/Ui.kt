@@ -17,16 +17,16 @@ const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
 object C {
-    val BG = Color.parseColor("#0B1220")
-    val NAV = Color.parseColor("#0F192B")
-    val CARD = Color.parseColor("#131C2E")
-    val TRACK = Color.parseColor("#22304A")
-    val TEXT = Color.parseColor("#E6EDF7")
-    val SUB = Color.parseColor("#8B9AB5")
-    val OK = Color.parseColor("#22D3A6")
-    val WARN = Color.parseColor("#F5B53D")
-    val BAD = Color.parseColor("#F0506E")
-    val INFO = Color.parseColor("#5B8DEF")
+    val BG = Color.parseColor("#000000")
+    val NAV = Color.parseColor("#161618")
+    val CARD = Color.parseColor("#1C1C1E")
+    val TRACK = Color.parseColor("#2C2C2E")
+    val TEXT = Color.parseColor("#FFFFFF")
+    val SUB = Color.parseColor("#8E8E93")
+    val OK = Color.parseColor("#30D158")
+    val WARN = Color.parseColor("#FF9F0A")
+    val BAD = Color.parseColor("#FF453A")
+    val INFO = Color.parseColor("#0A84FF")
 }
 
 enum class Level { OK, WARN, BAD, INFO }
@@ -61,7 +61,7 @@ fun Context.lp(top: Int = 0, bottom: Int = 0) =
 fun LinearLayout.card(block: LinearLayout.() -> Unit): LinearLayout {
     val c = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = context.roundBg(C.CARD)
+        background = context.roundBg(C.CARD, 22)
         setPadding(context.dp(16), context.dp(14), context.dp(16), context.dp(14))
     }
     c.block()
@@ -72,9 +72,9 @@ fun LinearLayout.card(block: LinearLayout.() -> Unit): LinearLayout {
 fun Context.button(label: String, onClick: () -> Unit): Button = Button(this).apply {
     text = label
     isAllCaps = false
-    setTextColor(C.BG)
+    setTextColor(C.TEXT)
     typeface = Typeface.DEFAULT_BOLD
-    background = roundBg(C.OK, 14)
+    background = roundBg(C.INFO, 16)
     stateListAnimator = null
     setOnClickListener { onClick() }
     pressable()
