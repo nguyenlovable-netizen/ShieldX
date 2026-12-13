@@ -26,11 +26,15 @@ import androidx.core.content.ContextCompat
 class MainActivity : Activity() {
     private lateinit var content: FrameLayout
     private val navItems = mutableListOf<TextView>()
-    private val names = listOf("Tổng quan", "Mạng", "Ứng dụng", "Cập nhật", "Két sắt")
-    private val icons = listOf("◉", "≋", "▦", "↻", "▣")
+    private val names = listOf("Tổng quan", "Mạng", "Ứng dụng", "Cập nhật", "Két sắt", "Đèn LED")
+    private val icons = listOf("◉", "≋", "▦", "↻", "▣", "✦")
     private var unlocked = false
     private var picking = false
     private var exportId = ""
+    private val led by lazy { LedController(this) }
+    private var ledDevices = linkedMapOf<String, android.bluetooth.BluetoothDevice>()
+    private var ledConnected = false
+    private var ledScanning = false
     private var current = -1
     private var animate = true
     private var paused = false
@@ -107,6 +111,7 @@ class MainActivity : Activity() {
     private fun requestPerms() {
         val need = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION)
         if (Build.VERSION.SDK_INT >= 33) need += Manifest.permission.POST_NOTIFICATIONS
+        if (Build.VERSION.SDK_INT >= 31) need += listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         val missing = need.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1)
     }
@@ -124,8 +129,9 @@ class MainActivity : Activity() {
                 0 -> overview()
                 1 -> network()
                 2 -> apps()
+                3 -> update()
                 4 -> safe()
-                else -> update()
+                else -> ledPage()
             }
         )
         if (anim) content.getChildAt(0).apply {
@@ -372,6 +378,85 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         if (!picking) unlocked = false
+    }
+
+    // ───────────── Đèn LED ─────────────
+    private fun ledPage(): View = page {
+        addView(tv("Đèn LED", 34f, C.TEXT, true), lp(bottom = 4))
+        addView(tv("Dò và điều khiển đèn LED Bluetooth giá rẻ không cần app riêng. Nếu bấm màu mà đèn không đổi, bấm \"Đổi giao thức\" rồi thử lại.", 13f, C.SUB), lp(bottom = 14))
+
+        if (!led.enabled()) { addView(tv("Hãy bật Bluetooth trước.", 14f, C.BAD)); return@page }
+
+        if (!ledConnected) {
+            addView(button(if (ledScanning) "Đang dò..." else "Dò đèn quanh đây") { scanLed() }, lp(bottom = 12))
+            ledDevices.forEach { (addr, dev) ->
+                card {
+                    addView(tv(try { dev.name ?: addr } catch (e: Exception) { addr }, 15f, C.TEXT, true))
+                    addView(button("Kết nối") { connectLed(dev) }, lp(top = 8))
+                }
+            }
+            if (ledDevices.isEmpty() && !ledScanning) addView(tv("Chưa tìm thấy. Đèn phải đang bật và ở gần máy.", 13f, C.SUB))
+            return@page
+        }
+
+        card {
+            addView(tv("Đã kết nối · giao thức: ${led.proto.label}", 14f, C.OK, true))
+            addView(button("Đổi giao thức") {
+                val v = LedProto.values()
+                led.proto = v[(v.indexOf(led.proto) + 1) % v.size]
+                select(5, false)
+            }, lp(top = 8))
+        }
+        card {
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(button("Bật") { led.power(true) }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginEnd = dp(8) })
+            row.addView(button("Tắt") { led.power(false) }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            addView(row)
+        }
+        card {
+            addView(tv("Chọn màu", 15f, C.TEXT, true), lp(bottom = 8))
+            val colors = listOf(
+                "Đỏ" to Triple(255, 0, 0), "Xanh lá" to Triple(0, 255, 0), "Xanh dương" to Triple(0, 0, 255),
+                "Trắng" to Triple(255, 255, 255), "Vàng" to Triple(255, 200, 0), "Tím" to Triple(170, 0, 255),
+                "Hồng" to Triple(255, 0, 150), "Cam" to Triple(255, 90, 0)
+            )
+            var row: LinearLayout? = null
+            colors.forEachIndexed { i, (name, rgb) ->
+                if (i % 2 == 0) { row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }; addView(row, lp(bottom = 8)) }
+                val b = button(name) { led.color(rgb.first, rgb.second, rgb.third) }
+                b.background = roundBg(android.graphics.Color.rgb(rgb.first, rgb.second, rgb.third), 16)
+                b.setTextColor(if (rgb.first + rgb.second + rgb.third > 400) C.BG else C.TEXT)
+                row!!.addView(b, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i % 2 == 0) marginEnd = dp(8) })
+            }
+        }
+        addView(button("Ngắt kết nối") { led.close(); ledConnected = false; select(5, false) }, lp(top = 4))
+    }
+
+    private fun scanLed() {
+        ledDevices.clear()
+        ledScanning = true
+        select(5, false)
+        led.scan(
+            onFound = { dev, _ -> ledDevices[dev.address] = dev; if (current == 5) select(5, false) },
+            onDone = { ledScanning = false; if (current == 5) select(5, false) }
+        )
+    }
+
+    private fun connectLed(dev: android.bluetooth.BluetoothDevice) {
+        Toast.makeText(this, "Đang kết nối...", Toast.LENGTH_SHORT).show()
+        led.connect(dev, onReady = { ok ->
+            if (ok) { ledConnected = true; select(5, false) }
+            else Toast.makeText(this, "Đèn không có lệnh ghi được – thử đèn khác.", Toast.LENGTH_LONG).show()
+        }, onLost = {
+            if (ledConnected) Toast.makeText(this, "Mất kết nối với đèn.", Toast.LENGTH_SHORT).show()
+            ledConnected = false
+            if (current == 5) select(5, false)
+        })
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        led.close()
     }
 
     // ───────────── Cập nhật ─────────────
