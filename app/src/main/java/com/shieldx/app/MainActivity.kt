@@ -220,7 +220,7 @@ class MainActivity : Activity() {
                             c.connectTimeout = 8000; c.readTimeout = 8000
                             c.getInputStream().bufferedReader().use { it.readText() }
                         } catch (e: Exception) { "lỗi: ${e.message}" }
-                        runOnUiThread { out.text = if (Prefs.hide(this)) "IP công khai: •••••• (tắt Ẩn thông tin để xem)" else "IP công khai: $r" }
+                        runOnUiThread { out.text = if (Prefs.hide(this@MainActivity)) "IP công khai: •••••• (tắt Ẩn thông tin để xem)" else "IP công khai: $r" }
                     }.start()
                 })
             }
