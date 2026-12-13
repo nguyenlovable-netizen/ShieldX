@@ -1,0 +1,126 @@
+package com.shieldx.app
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+
+const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+
+object C {
+    val BG = Color.parseColor("#0B1220")
+    val NAV = Color.parseColor("#0F192B")
+    val CARD = Color.parseColor("#131C2E")
+    val TRACK = Color.parseColor("#22304A")
+    val TEXT = Color.parseColor("#E6EDF7")
+    val SUB = Color.parseColor("#8B9AB5")
+    val OK = Color.parseColor("#22D3A6")
+    val WARN = Color.parseColor("#F5B53D")
+    val BAD = Color.parseColor("#F0506E")
+    val INFO = Color.parseColor("#5B8DEF")
+}
+
+enum class Level { OK, WARN, BAD, INFO }
+
+fun Level.color(): Int = when (this) {
+    Level.OK -> C.OK
+    Level.WARN -> C.WARN
+    Level.BAD -> C.BAD
+    Level.INFO -> C.INFO
+}
+
+data class Check(val title: String, val detail: String, val level: Level, val penalty: Int = 0)
+
+fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
+
+fun Context.tv(t: CharSequence, size: Float = 14f, color: Int = C.TEXT, bold: Boolean = false): TextView =
+    TextView(this).apply {
+        text = t
+        textSize = size
+        setTextColor(color)
+        if (bold) typeface = Typeface.DEFAULT_BOLD
+    }
+
+fun Context.roundBg(color: Int, r: Int = 16) = GradientDrawable().apply {
+    setColor(color)
+    cornerRadius = dp(r).toFloat()
+}
+
+fun Context.lp(top: Int = 0, bottom: Int = 0) =
+    LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(top); bottomMargin = dp(bottom) }
+
+fun LinearLayout.card(block: LinearLayout.() -> Unit): LinearLayout {
+    val c = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        background = context.roundBg(C.CARD)
+        setPadding(context.dp(16), context.dp(14), context.dp(16), context.dp(14))
+    }
+    c.block()
+    addView(c, context.lp(bottom = 12))
+    return c
+}
+
+fun Context.button(label: String, onClick: () -> Unit): Button = Button(this).apply {
+    text = label
+    isAllCaps = false
+    setTextColor(C.BG)
+    typeface = Typeface.DEFAULT_BOLD
+    background = roundBg(C.OK, 14)
+    setOnClickListener { onClick() }
+}
+
+fun Context.checkRow(ch: Check): View {
+    val row = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(0, dp(8), 0, dp(8))
+    }
+    row.addView(tv("●", 14f, ch.level.color()).apply { setPadding(0, dp(1), dp(10), 0) })
+    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(tv(ch.title, 14f, C.TEXT, true))
+    col.addView(tv(ch.detail, 12f, C.SUB))
+    row.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
+    return row
+}
+
+class ScoreView(c: Context) : View(c) {
+    var pts = 0
+    var arcColor = C.OK
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onMeasure(w: Int, h: Int) {
+        val s = context.dp(170)
+        setMeasuredDimension(s, s)
+    }
+
+    override fun onDraw(cv: Canvas) {
+        val s = width.toFloat()
+        val st = s * 0.09f
+        val r = RectF(st, st, s - st, s - st)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = st
+        p.strokeCap = Paint.Cap.ROUND
+        p.color = C.TRACK
+        cv.drawArc(r, 135f, 270f, false, p)
+        p.color = arcColor
+        cv.drawArc(r, 135f, 270f * pts / 100f, false, p)
+        p.style = Paint.Style.FILL
+        p.textAlign = Paint.Align.CENTER
+        p.color = C.TEXT
+        p.typeface = Typeface.DEFAULT_BOLD
+        p.textSize = s * 0.28f
+        cv.drawText("$pts", s / 2, s / 2 + s * 0.08f, p)
+        p.typeface = Typeface.DEFAULT
+        p.color = C.SUB
+        p.textSize = s * 0.08f
+        cv.drawText("/ 100 điểm", s / 2, s / 2 + s * 0.22f, p)
+    }
+}

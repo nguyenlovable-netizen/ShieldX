@@ -1,0 +1,74 @@
+name: Build & Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Đọc phiên bản
+        id: ver
+        run: |
+          V=$(grep '^VERSION_NAME=' version.properties | cut -d= -f2 | tr -d '\r')
+          echo "name=$V" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/* && "v$V" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME không khớp VERSION_NAME=$V trong version.properties"
+            exit 1
+          fi
+
+      - name: Chuẩn bị khóa ký
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KS_B64" ]; then
+            echo "::error::Thiếu secret KEYSTORE_BASE64/KS_PASS. Chạy ./setup.sh một lần để tạo."
+            exit 1
+          fi
+          mkdir -p keystore
+          echo "$KS_B64" | base64 -d > keystore/app.p12
+
+      - name: Build APK
+        env:
+          KS_FILE: ${{ github.workspace }}/keystore/app.p12
+          KS_PASS: ${{ secrets.KS_PASS }}
+        run: gradle assembleRelease -PGITHUB_REPO=${{ github.repository }} --no-daemon --stacktrace
+
+      - name: Đóng gói + SHA-256
+        run: |
+          V=${{ steps.ver.outputs.name }}
+          cp app/build/outputs/apk/release/app-release.apk "ShieldX-$V.apk"
+          sha256sum "ShieldX-$V.apk" > "ShieldX-$V.apk.sha256"
+          ls -la
+
+      - name: Phát hành lên GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ShieldX-${{ steps.ver.outputs.name }}.apk
+            ShieldX-${{ steps.ver.outputs.name }}.apk.sha256
+          generate_release_notes: true
+
+      - name: Lưu APK (chạy tay)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShieldX-${{ steps.ver.outputs.name }}
+          path: ShieldX-*.apk
