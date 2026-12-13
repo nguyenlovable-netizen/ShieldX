@@ -88,4 +88,77 @@ class LedController(private val ctx: Context) {
     fun color(r: Int, g: Int, b: Int) = send(proto.color(r, g, b))
 
     fun close() { gatt?.close(); gatt = null; writeChar = null }
+
+    /** Dò thiết bị Bluetooth "cổ điển" (loa, tai nghe...) – khác với BLE của đèn LED. */
+    private var discoveryReceiver: android.content.BroadcastReceiver? = null
+
+    fun scanClassic(onFound: (BluetoothDevice) -> Unit, onDone: () -> Unit) {
+        val a = adapter ?: return onDone()
+        val filter = android.content.IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+        }
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: android.content.Intent) {
+                when (i.action) {
+                    BluetoothDevice.ACTION_FOUND -> {
+                        val d = if (Build.VERSION.SDK_INT >= 33)
+                            i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                        else @Suppress("DEPRECATION") i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                        d?.let { onFound(it) }
+                    }
+                    BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                        try { ctx.unregisterReceiver(this) } catch (e: Exception) {}
+                        discoveryReceiver = null
+                        onDone()
+                    }
+                }
+            }
+        }
+        discoveryReceiver = r
+        ctx.registerReceiver(r, filter)
+        if (!a.startDiscovery()) { try { ctx.unregisterReceiver(r) } catch (e: Exception) {}; discoveryReceiver = null; onDone() }
+    }
+
+    fun stopClassicScan() {
+        adapter?.cancelDiscovery()
+        discoveryReceiver?.let { try { ctx.unregisterReceiver(it) } catch (e: Exception) {} }
+        discoveryReceiver = null
+    }
+
+    /** Đoán loại thiết bị từ mã lớp Bluetooth của nó. */
+    fun kind(dev: BluetoothDevice): String {
+        val bc = dev.bluetoothClass ?: return "Không rõ loại"
+        return when (bc.majorDeviceClass) {
+            BluetoothClass.Device.Major.AUDIO_VIDEO -> when (bc.deviceClass) {
+                BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER,
+                BluetoothClass.Device.AUDIO_VIDEO_HIFI_AUDIO -> "🔊 Loa"
+                BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET,
+                BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES -> "🎧 Tai nghe"
+                BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO -> "🚗 Loa xe"
+                else -> "🔊 Âm thanh"
+            }
+            BluetoothClass.Device.Major.PHONE -> "📱 Điện thoại"
+            BluetoothClass.Device.Major.COMPUTER -> "💻 Máy tính"
+            BluetoothClass.Device.Major.WEARABLE -> "⌚ Đồng hồ"
+            else -> "Không rõ loại"
+        }
+    }
+
+    /** Ghép đôi (chỉ ghép – bước "kết nối để phát nhạc" vẫn do Cài đặt hệ thống xử lý). */
+    fun pair(dev: BluetoothDevice, onResult: (Boolean) -> Unit) {
+        if (dev.bondState == BluetoothDevice.BOND_BONDED) return onResult(true)
+        val filter = android.content.IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: android.content.Intent) {
+                val state = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
+                if (state == BluetoothDevice.BOND_BONDED || state == BluetoothDevice.BOND_NONE) {
+                    try { ctx.unregisterReceiver(this) } catch (e: Exception) {}
+                    onResult(state == BluetoothDevice.BOND_BONDED)
+                }
+            }
+        }
+        ctx.registerReceiver(r, filter)
+        if (!dev.createBond()) { try { ctx.unregisterReceiver(r) } catch (e: Exception) {}; onResult(false) }
+    }
 }

@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private var exportId = ""
     private val led by lazy { LedController(this) }
     private var ledDevices = linkedMapOf<String, android.bluetooth.BluetoothDevice>()
+    private var classicDevices = linkedMapOf<String, android.bluetooth.BluetoothDevice>()
     private var ledConnected = false
     private var ledScanning = false
     private var current = -1
@@ -388,14 +389,23 @@ class MainActivity : Activity() {
         if (!led.enabled()) { addView(tv("Hãy bật Bluetooth trước.", 14f, C.BAD)); return@page }
 
         if (!ledConnected) {
-            addView(button(if (ledScanning) "Đang dò..." else "Dò đèn quanh đây") { scanLed() }, lp(bottom = 12))
+            addView(button(if (ledScanning) "Đang dò..." else "Dò thiết bị quanh đây (đèn, loa, tai nghe...)") { scanLed() }, lp(bottom = 12))
             ledDevices.forEach { (addr, dev) ->
                 card {
                     addView(tv(try { dev.name ?: addr } catch (e: Exception) { addr }, 15f, C.TEXT, true))
+                    addView(tv("Đèn LED (BLE) – chạm Kết nối để đổi màu", 12f, C.SUB), lp(top = 2))
                     addView(button("Kết nối") { connectLed(dev) }, lp(top = 8))
                 }
             }
-            if (ledDevices.isEmpty() && !ledScanning) addView(tv("Chưa tìm thấy. Đèn phải đang bật và ở gần máy.", 13f, C.SUB))
+            classicDevices.forEach { (addr, dev) ->
+                card {
+                    addView(tv(try { dev.name ?: addr } catch (e: Exception) { addr }, 15f, C.TEXT, true))
+                    addView(tv(led.kind(dev), 12f, C.SUB), lp(top = 2))
+                    addView(button(if (dev.bondState == android.bluetooth.BluetoothDevice.BOND_BONDED) "Mở Cài đặt Bluetooth để nghe nhạc" else "Ghép đôi") { pairSpeaker(dev) }, lp(top = 8))
+                }
+            }
+            if (ledDevices.isEmpty() && classicDevices.isEmpty() && !ledScanning)
+                addView(tv("Chưa tìm thấy. Thiết bị phải đang bật và ở gần máy.", 13f, C.SUB))
             return@page
         }
 
@@ -434,12 +444,36 @@ class MainActivity : Activity() {
 
     private fun scanLed() {
         ledDevices.clear()
+        classicDevices.clear()
         ledScanning = true
         select(5, false)
+        var bleDone = false
+        var classicDone = false
+        fun maybeDone() { if (bleDone && classicDone) { ledScanning = false; if (current == 5) select(5, false) } }
         led.scan(
             onFound = { dev, _ -> ledDevices[dev.address] = dev; if (current == 5) select(5, false) },
-            onDone = { ledScanning = false; if (current == 5) select(5, false) }
+            onDone = { bleDone = true; maybeDone() }
         )
+        led.scanClassic(
+            onFound = { dev -> classicDevices[dev.address] = dev; if (current == 5) select(5, false) },
+            onDone = { classicDone = true; maybeDone() }
+        )
+    }
+
+    private fun pairSpeaker(dev: android.bluetooth.BluetoothDevice) {
+        if (dev.bondState == android.bluetooth.BluetoothDevice.BOND_BONDED) {
+            Toast.makeText(this, "Đã ghép đôi. Mở Cài đặt Bluetooth, chạm vào tên thiết bị để kết nối rồi phát nhạc.", Toast.LENGTH_LONG).show()
+            go(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            return
+        }
+        Toast.makeText(this, "Đang ghép đôi... xác nhận mã trên 2 máy nếu được hỏi.", Toast.LENGTH_LONG).show()
+        led.pair(dev) { ok ->
+            if (ok) {
+                Toast.makeText(this, "Ghép đôi xong! Mở Cài đặt Bluetooth để kết nối rồi phát nhạc.", Toast.LENGTH_LONG).show()
+                go(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            } else Toast.makeText(this, "Ghép đôi thất bại hoặc bị từ chối.", Toast.LENGTH_LONG).show()
+            if (current == 5) select(5, false)
+        }
     }
 
     private fun connectLed(dev: android.bluetooth.BluetoothDevice) {
@@ -457,6 +491,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         led.close()
+        led.stopClassicScan()
     }
 
     // ───────────── Cập nhật ─────────────
